@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Written in the Stars</title>
+    <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Quicksand:wght@300;500&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: radial-gradient(ellipse at bottom, #1B2735 0%, #090A0F 100%);
+            height: 100vh;
+            overflow: hidden;
+            color: white;
+            font-family: 'Quicksand', sans-serif;
+            touch-action: none; /* Prevents zooming */
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 1;
+        }
+
+        /* UI OVERLAY */
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10;
+            pointer-events: none; /* Let clicks pass through to canvas */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+
+        .message {
+            font-size: 1.5rem;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+            opacity: 0;
+            transition: opacity 1s ease-in-out;
+            max-width: 80%;
+            position: absolute;
+            bottom: 20%;
+        }
+
+        .visible { opacity: 1; }
+
+        h1 {
+            font-family: 'Dancing Script', cursive;
+            font-size: 3rem;
+            margin: 0;
+            color: #ffd700; /* Gold */
+            text-shadow: 0 0 20px #ffd700;
+        }
+
+        /* BUTTONS */
+        .btn-container {
+            pointer-events: auto;
+            margin-top: 30px;
+            opacity: 0;
+            transition: opacity 1s;
+        }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid #ffd700;
+            color: #ffd700;
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            border-radius: 50px;
+            cursor: pointer;
+            backdrop-filter: blur(5px);
+            font-family: 'Quicksand', sans-serif;
+            font-weight: bold;
+            transition: all 0.3s;
+            margin: 10px;
+        }
+
+        .btn:hover {
+            background: #ffd700;
+            color: #000;
+            box-shadow: 0 0 20px #ffd700;
+            transform: scale(1.1);
+        }
+
+        #no-btn {
+            border-color: #ff4757;
+            color: #ff4757;
+        }
+        #no-btn:hover { background: #ff4757; color: white; box-shadow: 0 0 20px #ff4757; }
+
+        /* PULSING HINT */
+        .hint {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 0.9rem;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+
+    </style>
+</head>
+<body>
+
+    <div class="hint" id="hint-text">Tap the glowing stars to connect them...</div>
+
+    <canvas id="canvas"></canvas>
+
+    <div id="ui-layer">
+        <div id="main-msg" class="message">It started with a spark...</div>
+        
+        <div id="final-screen" class="btn-container hidden">
+            <h1>💝🫶Will you be my Valentine?🫶💝</h1>
+            <br>
+            <button class="btn" onclick="acceptLove()">💝YES I Will💋💝</button>
+            <button class="btn" id="no-btn" onmouseover="moveNo()" onclick="moveNo()">No</button>
+        </div>
+    </div>
+
+    <script>
+        /* --- CUSTOMIZE MESSAGES HERE --- */
+        const storyLines = [
+            "❣️It all started with our first MVS Game❣️",
+            "❣️🌟Every moment with you is magic🌟❣️",
+            "❣️✨You make my world brighter✨❣️",
+            "❣️My favorite place is being around with you❣️",
+            "So myyy loveeeee I have a question❣️",
+            "" // Empty because final screen takes over
+        ];
+
+        /* --- SETUP CANVAS --- */
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        /* --- STARS SYSTEM --- */
+        const stars = [];
+        const numStars = 200;
+
+        for (let i = 0; i < numStars; i++) {
+            stars.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                size: Math.random() * 2,
+                alpha: Math.random(),
+                speed: Math.random() * 0.05
+            });
+        }
+
+        /* --- CONSTELLATION POINTS (THE HEART) --- */
+        // We define points relative to center (0.5, 0.5)
+        // Heart Shape coordinates
+        const heartShape = [
+            { x: 0.5, y: 0.75 },   // Bottom tip
+            { x: 0.2, y: 0.4 },    // Left side
+            { x: 0.3, y: 0.25 },   // Left hump
+            { x: 0.5, y: 0.35 },   // Middle dip
+            { x: 0.7, y: 0.25 },   // Right hump
+            { x: 0.8, y: 0.4 },    // Right side
+            { x: 0.5, y: 0.75 }    // Close loop
+        ];
+
+        let currentStep = 0;
+        let points = [];
+        let connections = []; // Lines drawn
+
+        function initConstellation() {
+            // Calculate actual screen coordinates for the heart
+            // Scale based on smaller screen dimension
+            const scale = Math.min(width, height) * 0.8;
+            const offsetX = (width - scale) / 2; 
+            const offsetY = (height - scale) / 2; // slight shift up
+
+            points = heartShape.map(p => ({
+                x: p.x * width, // Simple scaling for now, flexible
+                y: p.y * height,
+                active: false,
+                reached: false
+            }));
+            
+            // Adjust to center better dynamically
+            const centerX = width / 2;
+            const centerY = height / 2;
+            points = [
+                { x: centerX, y: centerY + 200 }, // Bottom
+                { x: centerX - 150, y: centerY }, // Left
+                { x: centerX - 75, y: centerY - 150 }, // Left Top
+                { x: centerX, y: centerY - 50 }, // Middle Dip
+                { x: centerX + 75, y: centerY - 150 }, // Right Top
+                { x: centerX + 150, y: centerY }, // Right
+            ];
+
+            // Set first point active
+            points[0].active = true;
+            showMessage(0);
+        }
+        initConstellation();
+
+        /* --- INTERACTION --- */
+        window.addEventListener('mousedown', handleInput);
+        window.addEventListener('touchstart', handleInput, {passive: false});
+
+        function handleInput(e) {
+            e.preventDefault(); // Stop zoom
+            if (currentStep >= points.length) return;
+
+            let inputX, inputY;
+            if (e.type === 'touchstart') {
+                inputX = e.touches[0].clientX;
+                inputY = e.touches[0].clientY;
+            } else {
+                inputX = e.clientX;
+                inputY = e.clientY;
+            }
+
+            // Check if clicked near the active star
+            const target = points[currentStep];
+            const dist = Math.hypot(inputX - target.x, inputY - target.y);
+
+            if (dist < 50) { // Hit radius
+                nextStep();
+            }
+        }
+
+        function nextStep() {
+            points[currentStep].reached = true;
+            points[currentStep].active = false;
+
+            // Draw line to previous
+            if (currentStep > 0) {
+                connections.push({
+                    p1: points[currentStep - 1],
+                    p2: points[currentStep]
+                });
+            }
+
+            currentStep++;
+
+            // If not finished
+            if (currentStep < points.length) {
+                points[currentStep].active = true;
+                showMessage(currentStep);
+                createExplosion(points[currentStep - 1].x, points[currentStep - 1].y);
+            } else {
+                // FINISHED - Close the loop
+                connections.push({
+                    p1: points[points.length - 1],
+                    p2: points[0]
+                });
+                createExplosion(points[points.length - 1].x, points[points.length - 1].y);
+                showFinal();
+            }
+        }
+
+        function showMessage(index) {
+            const msgEl = document.getElementById('main-msg');
+            msgEl.classList.remove('visible');
+            
+            setTimeout(() => {
+                if (index < storyLines.length) {
+                    msgEl.innerText = storyLines[index];
+                    msgEl.classList.add('visible');
+                }
+            }, 500);
+        }
+
+        function showFinal() {
+            document.getElementById('hint-text').style.display = 'none';
+            document.getElementById('main-msg').style.display = 'none';
+            
+            setTimeout(() => {
+                const finalScreen = document.getElementById('final-screen');
+                finalScreen.style.opacity = 1;
+                finalScreen.style.pointerEvents = "auto";
+            }, 1000);
+        }
+
+        /* --- ANIMATION LOOP --- */
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // 1. Draw Background Stars
+            ctx.fillStyle = "white";
+            stars.forEach(star => {
+                ctx.globalAlpha = Math.abs(Math.sin(Date.now() * star.speed + star.x));
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // 2. Draw Connections (Lines)
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = "rgba(255, 215, 0, 0.5)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            connections.forEach(line => {
+                ctx.moveTo(line.p1.x, line.p1.y);
+                ctx.lineTo(line.p2.x, line.p2.y);
+            });
+            ctx.stroke();
+
+            // 3. Draw Points
+            points.forEach(p => {
+                if (p.reached || p.active) {
+                    // Glow
+                    ctx.shadowBlur = 20;
+                    ctx.shadowColor = "#ffd700";
+                    ctx.fillStyle = "#ffd700";
+                    
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.shadowBlur = 0; // Reset
+                }
+
+                // Pulse effect for active star
+                if (p.active) {
+                    const pulseSize = 10 + Math.sin(Date.now() / 200) * 5;
+                    ctx.strokeStyle = "rgba(255, 215, 0, 0.5)";
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, pulseSize, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            });
+
+            // 4. Particles (Explosion)
+            updateParticles();
+
+            requestAnimationFrame(draw);
+        }
+
+        /* --- PARTICLES SYSTEM --- */
+        let particles = [];
+        function createExplosion(x, y) {
+            for(let i=0; i<20; i++) {
+                particles.push({
+                    x: x, y: y,
+                    vx: (Math.random() - 0.5) * 5,
+                    vy: (Math.random() - 0.5) * 5,
+                    life: 1.0
+                });
+            }
+        }
+        
+        function updateParticles() {
+            for(let i=0; i<particles.length; i++) {
+                let p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.02;
+                
+                ctx.globalAlpha = p.life;
+                ctx.fillStyle = "#ffd700";
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 2, 0, Math.PI*2);
+                ctx.fill();
+                
+                if(p.life <= 0) {
+                    particles.splice(i, 1);
+                    i--;
+                }
+            }
+        }
+
+        draw();
+
+        /* --- FINAL LOGIC --- */
+        function moveNo() {
+            const btn = document.getElementById('no-btn');
+            const x = Math.random() * 200 - 100;
+            const y = Math.random() * 200 - 100;
+            btn.style.transform = `translate(${x}px, ${y}px)`;
+        }
+
+        function acceptLove() {
+            // EXPLOSION OF HEARTS
+            setInterval(() => {
+                createExplosion(Math.random()*width, Math.random()*height);
+            }, 100);
+            
+            const h1 = document.querySelector('h1');
+            h1.innerText = "💌I LOVE YOU ANSHUUUUUU THANK YOUUU FOR COMING INTO MY LIFE AND MAKING MY LIFE BRIGHTER NEXT VALENTINE WE WOULD BE CELEBRATING IT TOGETHER💌";
+            document.querySelectorAll('.btn').forEach(b => b.style.display = 'none');
+        }
+
+    </script>
+</body>
+</html>
